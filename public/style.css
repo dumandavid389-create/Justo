@@ -9,3 +9,23 @@ body{margin:0;min-height:100vh}.app{display:flex;min-height:100vh}.sidebar{width
 .image-viewer img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
 .image-viewer-close{position:absolute;top:14px;right:18px;width:42px;height:42px;border:0;border-radius:50%;background:#292b30;color:white;font-size:30px;line-height:1;cursor:pointer}
 .image-viewer-save{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:12px 20px;border-radius:12px;background:#a0edc0;color:#14251c;font-size:14px;font-weight:750}
+
+
+/* Local text editor */
+.text-editor-modal{position:fixed;inset:0;z-index:10001;background:#08090beF;display:flex;align-items:center;justify-content:center;padding:12px}
+.text-editor-panel{width:min(920px,100%);max-height:96dvh;overflow:auto;background:#191b20;border:1px solid #3a3d44;border-radius:18px;padding:16px;box-shadow:0 20px 80px #0009}
+.text-editor-head{display:flex;align-items:center;justify-content:space-between;font-size:17px}
+.text-editor-close{border:0;border-radius:9px;background:#30333a;color:#fff;font-size:25px;width:38px;height:38px}
+.text-editor-help,.text-editor-status{font-size:12px;line-height:1.5;color:#aeb2bc}
+.text-editor-canvas-wrap{width:100%;max-height:48dvh;overflow:auto;background:#0d0e11;border-radius:10px;display:flex;justify-content:center;align-items:center;padding:8px}
+.text-editor-canvas-wrap canvas{display:block;max-width:100%;max-height:46dvh;width:auto;height:auto;touch-action:none;cursor:crosshair}
+.text-editor-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:13px}
+.text-editor-field{display:flex;flex-direction:column;gap:5px;color:#aeb2bc;font-size:11px}
+.text-editor-field input,.text-editor-field select{min-width:0;width:100%;background:#252830;color:#fff;border:1px solid #41444d;border-radius:8px;padding:9px;font:inherit;font-size:13px}
+.text-editor-field input[type=color]{height:38px;padding:3px}
+.text-editor-wide{grid-column:1/-1}
+.text-editor-check{display:flex;align-items:center;gap:7px;color:#c9cbd1;font-size:12px}
+.text-editor-actions{display:flex;justify-content:space-between;gap:10px;margin-top:12px}
+.text-editor-actions button{border:1px solid #41444d;border-radius:9px;padding:10px 13px;background:#292c33;color:#fff;font-size:12px}
+.text-editor-actions .te-save{background:#a0edc0;color:#14251c;border:0;font-weight:750}
+@media(max-width:600px){.text-editor-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.text-editor-panel{padding:12px}.text-editor-canvas-wrap{max-height:42dvh}.text-editor-canvas-wrap canvas{max-height:40dvh}}
