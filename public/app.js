@@ -13,10 +13,11 @@ let imageMode = false;
 let recorder = null;
 let chunks = [];
 let voiceReply = false;
-let openRouterKey = localStorage.getItem("justo-openrouter-key") || "";
+
 
 try { messages = JSON.parse(localStorage.getItem("justo-history") || "[]"); } catch {}
 if (!Array.isArray(messages)) messages = [];
+messages = messages.filter(m => !/account doesn.t have enough credits|puter\.com\/#billing|connect a free openrouter api key|openrouter request failed/i.test(String(m?.content || "")));
 
 function save() {
   try {
@@ -155,39 +156,31 @@ function typing(on) {
   }
 }
 
-function getApiKey() {
-  if (!openRouterKey) {
-    const key = prompt("Paste your free OpenRouter API key (sk-or-v1-...). It stays in this browser and is never saved in Justo's GitHub code.");
-    if (!key || !key.trim()) throw new Error("Connect a free OpenRouter API key to continue.");
-    openRouterKey = key.trim();
-    localStorage.setItem("justo-openrouter-key", openRouterKey);
+// Offline mode: no Puter, no OpenRouter key, no paid API calls.
+function activateAI() {
+  add("assistant", "Justo is running in offline mode. No API key, subscription or paid credits are used. Cloud AI replies are unavailable in this mode.");
+}
+function offlineReply(userText) {
+  const q = String(userText || "").trim();
+  const lower = q.toLowerCase();
+  if (/^(hi|hello|hey|heyy+|hii+|good morning|good afternoon|good evening)[!. ]*$/i.test(q)) {
+    return "Hey! I'm Justo. I'm running offline, so I can help with basic built-in tasks, but I can't generate full AI answers without a connected AI service.";
   }
-  return openRouterKey;
+  if (attachedText) {
+    const text = attachedText.trim();
+    const words = text.split(/\\s+/).filter(Boolean);
+    const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [];
+    const summary = sentences.slice(0, 5).join(" ").slice(0, 1800);
+    return "I can read the attached text locally.\\n\\nWords: " + words.length + "\\n\\nOpening summary: " + summary + (text.length > 1800 ? "…" : "");
+  }
+  if (/word count|how many words/.test(lower)) return "Paste or attach the text and I can count its words locally.";
+  if (/summari[sz]e|summary|summarise/.test(lower)) return "Attach a text-based document or paste its contents and I can create a basic extractive summary locally.";
+  if (/image|photo|picture/.test(lower)) return "You can use Edit text in image to make a local edit. Image understanding and AI image generation are not available offline.";
+  return "I received your message, but full AI responses need an AI model running locally or an external inference provider. You asked for no API keys, subscriptions or paid credits, so Justo is not sending your message to a paid service. The built-in local tools remain available.";
 }
-
-async function activateAI() {
-  const key = prompt("Enter your OpenRouter API key. Create one free at openrouter.ai/keys", openRouterKey);
-  if (key === null) return;
-  if (!key.trim()) { openRouterKey = ""; localStorage.removeItem("justo-openrouter-key"); add("assistant", "OpenRouter key removed from this browser."); return; }
-  openRouterKey = key.trim();
-  localStorage.setItem("justo-openrouter-key", openRouterKey);
-  add("assistant", "OpenRouter connected. Justo is set to use free models only.");
-}
-function chooseChatModel() { return "openrouter/free"; }
 async function callChat(userText) {
-  const key = getApiKey();
-  const system = { role: "system", content: "You are Justo, a helpful AI assistant. Be accurate, useful, clear and honest about uncertainty. Never claim you performed an action unless you actually did." };
-  const history = messages.slice(-24).map(item => ({ role: item.role === "assistant" ? "assistant" : "user", content: String(item.content || "").slice(0, 16000) }));
-  if (attachedText) history.push({ role: "user", content: "Attached file content (source material):\\n\\n" + attachedText.slice(0, 60000) });
-  if ($("webSearch").checked) throw new Error("Web search is not included in the free-only model route yet. Turn it off to avoid paid search tools.");
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json", "HTTP-Referer": location.origin, "X-Title": "Justo AI" },
-    body: JSON.stringify({ model: "openrouter/free", messages: [system, ...history], max_tokens: 3000 })
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data?.error?.message || "OpenRouter request failed (" + response.status + "). Check your key or free daily limit.");
-  return data?.choices?.[0]?.message?.content || "No answer returned.";
+  if ($("webSearch")?.checked) throw new Error("Web search needs an external search service and is disabled in offline mode. Turn it off to continue.");
+  return offlineReply(userText);
 }
 async function editImage(instruction) {
   add("user", "Please edit this image: " + instruction);
@@ -386,7 +379,7 @@ promptBox?.addEventListener("keydown", event => {
     sendCurrentMessage();
   }
 });
-$("activateAI")?.addEventListener("click", activateAI);
+$("activateAI")?.remove();
 $("newChat")?.addEventListener("click", () => {
   messages = [];
   attachedText = ""; attachedImage = null; attachedPdf = null; pdfText = "";
