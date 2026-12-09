@@ -7,6 +7,8 @@ const sendButton = $("send");
 let messages = [];
 let attachedText = "";
 let attachedImage = null;
+let attachedPdf = null;
+let pdfText = "";
 let imageMode = false;
 let recorder = null;
 let chunks = [];
@@ -176,6 +178,8 @@ async function send() {
     return editImage(text);
   }
 
+  if (attachedPdf) return handlePdfRequest(text || "Please analyse this PDF.");
+
   if (imageMode) {
     if (!text) {
       showError("Describe the image you want Justo to create.");
@@ -184,7 +188,7 @@ async function send() {
     return generateImage(text);
   }
 
-  if (!text && !attachedText) return;
+  if (!text && !attachedText && !pdfText) return;
 
   const userText = text || "Please analyse the attached file.";
   add("user", userText);
@@ -228,13 +232,14 @@ async function editImage(instruction) {
       instruction + ". Edit the supplied image and return the edited image. Preserve everything not mentioned in the instruction.",
       file,
       false,
-      { model: "gemini-3.1-flash-image-preview", image_config: { image_size: "1K" } }
+      { model: "google/gemini-3-pro-image-preview", image_config: { image_size: "4K" } }
     );
-    const image = result?.message?.images?.[0]?.image_url?.url;
+    const image = result?.message?.images?.[0]?.image_url?.url || result?.message?.images?.[0]?.url;
     if (!image) throw new Error(getTextFromResponse(result) || "The image model returned no edited image.");
     $("typing")?.remove();
     add("assistant", getTextFromResponse(result) || "Here is your edited image.", image);
-    clearAttachment();
+    attachedImage = { dataUrl: image, type: "image/png", name: "justo-edited-image.png" };
+    showAttachment("Edited image — request another change", image);
   } catch (error) {
     $("typing")?.remove();
     showError(error.message || "Image editing failed.");
@@ -269,9 +274,114 @@ async function generateImage(prompt) {
   }
 }
 
+async function loadPdfEngines() {
+  if (!window.PDFLib) await new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("PDF editor could not load."));
+    document.head.append(script);
+  });
+  if (!window.__justoPdfJS) {
+    window.__justoPdfJS = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs");
+    window.__justoPdfJS.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.mjs";
+  }
+  return { PDFLib: window.PDFLib, pdfjs: window.__justoPdfJS };
+}
+
+async function extractPdf(file) {
+  const { pdfjs } = await loadPdfEngines();
+  const data = new Uint8Array(await file.arrayBuffer());
+  const doc = await pdfjs.getDocument({ data }).promise;
+  const pages = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const content = await page.getTextContent();
+    let text = content.items.map(item => item.str || "").join(" ").replace(/\s+/g, " ").trim();
+    if (text.length < 25) {
+      const viewport = page.getViewport({ scale: 1.6 });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+      if (blob && blob.size < 10 * 1024 * 1024) {
+        try { text = await ensurePuter().ai.img2txt(blob, { provider: "mistral" }); }
+        catch { text = await ensurePuter().ai.img2txt(blob); }
+      }
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    pages.push("PAGE " + n + "\n" + (text || "[No readable text detected.]"));
+  }
+  return { bytes: data, pages: doc.numPages, text: pages.join("\n\n") };
+}
+
+async function handlePdfRequest(instruction) {
+  const { PDFLib } = await loadPdfEngines();
+  const doc = await PDFLib.PDFDocument.load(attachedPdf.bytes);
+  const pageCount = doc.getPageCount();
+  const lower = instruction.toLowerCase();
+  const del = lower.match(/(?:delete|remove) pages? (\d+(?:\s*(?:,|and)\s*\d+)*)/i);
+  const rot = lower.match(/rotate page (\d+) (90|180|270)/i);
+  const addText = instruction.match(/add text [“"'](.+?)[”"'] to page (\d+)/i);
+
+  if (del) {
+    const nums = [...del[1].matchAll(/\d+/g)].map(m => Number(m[0])).sort((a,b)=>b-a);
+    for (const n of nums) {
+      if (n < 1 || n > doc.getPageCount()) throw new Error("Page number out of range.");
+      doc.removePage(n - 1);
+    }
+    downloadPdf(await doc.save(), attachedPdf.name);
+    add("assistant", "Removed page(s) " + nums.reverse().join(", ") + ". Downloaded a new copy; the original is unchanged.");
+    return;
+  }
+
+  if (rot) {
+    const n = Number(rot[1]);
+    if (n < 1 || n > pageCount) throw new Error("Page number out of range.");
+    const page = doc.getPage(n - 1);
+    page.setRotation(PDFLib.degrees(((page.getRotation().angle || 0) + Number(rot[2])) % 360));
+    downloadPdf(await doc.save(), attachedPdf.name);
+    add("assistant", "Rotated page " + n + " by " + rot[2] + " degrees. Downloaded a new copy; the original is unchanged.");
+    return;
+  }
+
+  if (addText) {
+    const n = Number(addText[2]);
+    if (n < 1 || n > pageCount) throw new Error("Page number out of range.");
+    const page = doc.getPage(n - 1);
+    const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+    const size = page.getSize();
+    page.drawText(addText[1], { x: 40, y: size.height - 55, size: 11, font, maxWidth: size.width - 80 });
+    downloadPdf(await doc.save(), attachedPdf.name);
+    add("assistant", "Added text near the top of page " + n + ". Downloaded a new copy; the original is unchanged.");
+    return;
+  }
+
+  const result = await ensurePuter().ai.chat(
+    "Answer using only the PDF text below. Cite page numbers for every key fact. If asked to replace existing text, explain that precise in-place replacement is not supported yet.\n\n" +
+    "PDF: " + attachedPdf.name + " (" + attachedPdf.pages + " pages)\n" + pdfText.slice(0, 90000) +
+    "\n\nRequest: " + instruction,
+    { model: "google/gemini-3.6-flash", max_tokens: 3500 }
+  );
+  add("assistant", getTextFromResponse(result));
+}
+
+function downloadPdf(bytes, name) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name.replace(/\.pdf$/i, "") + "-edited.pdf";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 function clearAttachment() {
   attachedText = "";
   attachedImage = null;
+  attachedPdf = null;
+  pdfText = "";
   $("attachment").classList.add("hidden");
   $("attachment").replaceChildren();
   promptBox.placeholder = "Message Justo...";
@@ -367,8 +477,18 @@ $("fileInput").addEventListener("change", async event => {
       attachedText = "";
       showAttachment(file.name, dataUrl);
       promptBox.placeholder = "Describe what you want changed in this image…";
+    } else if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+      if (file.size > 35 * 1024 * 1024) throw new Error("PDF must be smaller than 35 MB.");
+      const parsed = await extractPdf(file);
+      attachedPdf = { name: file.name, bytes: parsed.bytes, pages: parsed.pages };
+      pdfText = parsed.text;
+      attachedImage = null;
+      attachedText = "PDF " + file.name + "\n" + parsed.pages + " pages\n" + pdfText.slice(0, 90000);
+      showAttachment(file.name + " · " + parsed.pages + " pages · text extracted / OCR");
+      promptBox.placeholder = "Ask about this PDF or request a supported edit…";
     } else {
-      if (file.name.toLowerCase().endsWith(".pdf")) throw new Error("PDF reading is not enabled yet. Upload a TXT, DOCX-exported text, CSV, JSON or code file.");
+      attachedPdf = null;
+      pdfText = "";
       attachedImage = null;
       attachedText = (await file.text()).slice(0, 60000);
       showAttachment(file.name);
