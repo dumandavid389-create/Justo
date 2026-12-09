@@ -47,14 +47,24 @@ function render() {
       img.src = message.image;
       img.className = "message-image";
       img.alt = "Image from Justo";
+      img.tabIndex = 0;
+      img.setAttribute("role", "button");
+      img.setAttribute("aria-label", "Open image full screen");
+      img.addEventListener("click", () => openImageViewer(message.image));
+      img.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openImageViewer(message.image);
+        }
+      });
       body.append(img);
 
-      const link = document.createElement("a");
-      link.href = message.image;
-      link.download = "justo-image.png";
-      link.className = "image-download";
-      link.textContent = "Save image";
-      body.append(link);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "image-download";
+      button.textContent = "↓ Save to Photos";
+      button.addEventListener("click", () => saveImageToPhotos(message.image));
+      body.append(button);
     }
 
     if (message.role === "assistant" && message.content) {
@@ -70,6 +80,57 @@ function render() {
     chat.append(row);
   }
   chat.scrollTop = chat.scrollHeight;
+}
+
+
+function openImageViewer(src) {
+  let viewer = $("imageViewer");
+  if (!viewer) {
+    viewer = document.createElement("div");
+    viewer.id = "imageViewer";
+    viewer.className = "image-viewer hidden";
+    viewer.innerHTML = '<button class="image-viewer-close" type="button" aria-label="Close image">×</button><img alt="Full-size image"><button class="image-viewer-save" type="button">↓ Save to Photos</button>';
+    viewer.addEventListener("click", event => {
+      if (event.target === viewer || event.target.classList.contains("image-viewer-close")) viewer.classList.add("hidden");
+    });
+    viewer.querySelector(".image-viewer-save").addEventListener("click", () => saveImageToPhotos(viewer.querySelector("img").src));
+    document.body.append(viewer);
+  }
+  viewer.querySelector("img").src = src;
+  viewer.classList.remove("hidden");
+}
+
+async function saveImageToPhotos(src) {
+  try {
+    let blob;
+    if (src.startsWith("data:")) {
+      const response = await fetch(src);
+      blob = await response.blob();
+    } else {
+      const response = await fetch(src);
+      if (!response.ok) throw new Error("Could not download this image.");
+      blob = await response.blob();
+    }
+    const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
+    const file = new File([blob], "justo-image." + ext, { type: blob.type || "image/png" });
+    if (navigator.canShare?.({ files: [file] }) && navigator.share) {
+      await navigator.share({ files: [file], title: "Justo image" });
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "justo-image." + ext;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    add("assistant", "Image download started. On iPhone, open the downloaded image and use Share → Save Image to add it to Photos.");
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    const win = window.open(src, "_blank");
+    if (!win) add("assistant", "I couldn't open the iPhone save sheet automatically. Tap the image to open it full screen, then press and hold it and choose Save to Photos.");
+  }
 }
 
 function add(role, content, image) {
