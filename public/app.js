@@ -339,3 +339,79 @@ async function generateImage(prompt) {
   picker.addEventListener("change",()=>{const file=picker.files?.[0];if(file)open(file);picker.value="";});
   buildEditor();
 })();
+
+
+// --- Core app event wiring ---
+let justoSending = false;
+async function sendCurrentMessage() {
+  if (justoSending) return;
+  const text = String(promptBox.value || "").trim();
+  if (!text && !attachedText && !attachedImage && !attachedPdf) return;
+  if (imageMode && attachedImage) {
+    await editImage(text || "Please improve this image.");
+    return;
+  }
+  if (!text && attachedImage) {
+    add("user", "Please describe this image.", attachedImage.dataUrl || attachedImage);
+    promptBox.value = "";
+    add("assistant", "Image understanding is not available in the current free text-only model route. Please add a text question and describe the image.");
+    return;
+  }
+  if (!text && (attachedText || attachedPdf)) {
+    add("user", "Please read and help me with the attached file.");
+  } else {
+    add("user", text);
+  }
+  promptBox.value = "";
+  justoSending = true;
+  sendButton.disabled = true;
+  typing(true);
+  try {
+    const answer = await callChat(text || "Please read the attached file and summarise its contents.");
+    typing(false);
+    add("assistant", answer);
+    if (voiceReply) speakText(answer);
+  } catch (error) {
+    typing(false);
+    showError(error?.message || "Something went wrong. Please try again.");
+  } finally {
+    justoSending = false;
+    sendButton.disabled = false;
+  }
+}
+sendButton?.addEventListener("click", sendCurrentMessage);
+promptBox?.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    sendCurrentMessage();
+  }
+});
+$("activateAI")?.addEventListener("click", activateAI);
+$("newChat")?.addEventListener("click", () => {
+  messages = [];
+  attachedText = ""; attachedImage = null; attachedPdf = null; pdfText = "";
+  save(); render();
+  $("attachment")?.classList.add("hidden");
+});
+$("clearChat")?.addEventListener("click", () => {
+  if (!confirm("Clear this conversation?")) return;
+  messages = []; save(); render();
+});
+document.querySelectorAll("[data-prompt]").forEach(button => {
+  button.addEventListener("click", () => {
+    promptBox.value = button.getAttribute("data-prompt") || "";
+    promptBox.focus();
+  });
+});
+$("imageMode")?.addEventListener("click", () => {
+  imageMode = !imageMode;
+  $("imageMode").classList.toggle("recording", imageMode);
+  promptBox.placeholder = imageMode ? "Describe the image edit (AI image editing is currently unavailable)..." : "Message Justo...";
+});
+function speakText(text) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(String(text || ""));
+  utterance.rate = 1;
+  window.speechSynthesis.speak(utterance);
+}
