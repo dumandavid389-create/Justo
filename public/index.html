@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101114">
+<meta name="description" content="Justo AI assistant">
+<title>Justo AI</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+<div class="brand"><span class="logo">J</span> justo</div>
+<button id="newChat" class="secondary">＋ New chat</button>
+<div class="side-label">YOUR SPACE</div>
+<div class="side-item">✦ <span>Assistant</span></div>
+<div class="side-note">Your chats are saved in this browser.</div>
+<div class="sidebar-bottom">● AI ready to help</div>
+</aside>
+<main class="main">
+<header class="topbar"><div class="mobile-brand">J <b>justo</b></div><div class="model-label">● AI assistant</div><button id="clearChat" class="icon-button" title="Clear conversation">⌫</button></header>
+<section id="welcome" class="welcome">
+<div class="welcome-mark">J</div><p class="eyebrow">YOUR PERSONAL AI</p>
+<h1>What can I help<br><span>you with today?</span></h1>
+<p class="welcome-sub">Ask anything. Build something. Figure it out.</p>
+<div class="suggestions">
+<button data-prompt="Explain a difficult topic in simple terms.">✦ Explain something</button>
+<button data-prompt="Help me write and debug some code.">⌘ Write some code</button>
+<button data-prompt="Research a topic and give me reliable sources.">⌕ Research a topic</button>
+<button data-prompt="Help me plan a project step by step.">↗ Plan a project</button>
+</div>
+</section>
+<section id="chat" class="chat hidden" aria-live="polite"></section>
+<div class="composer-wrap">
+<div id="attachment" class="attachment hidden"></div>
+<div class="composer">
+<textarea id="prompt" rows="1" placeholder="Message Justo..." aria-label="Message Justo"></textarea>
+<div class="composer-tools">
+<div class="left-tools">
+<label class="tool-button">＋ Upload / Edit<input id="fileInput" type="file" accept=".txt,.md,.csv,.json,.js,.html,.css,.py,image/png,image/jpeg,image/webp" hidden></label>
+<label class="toggle"><input type="checkbox" id="webSearch"><span>Web search</span></label>
+<button id="imageMode" class="tool-button" type="button">✧ Create image</button>
+<button id="voice" class="tool-button" type="button">🎙 Voice</button>
+</div>
+<button id="send" class="send-button" aria-label="Send message">➤</button>
+</div>
+</div>
+<p class="disclaimer">Justo can make mistakes. Check important information.</p>
+</div>
+</main>
+</div>
+<script src="/app.js" defer></script>
+</body>
+</html>
