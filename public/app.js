@@ -126,12 +126,21 @@ function chooseChatModel(text, webSearch) {
 }
 
 function getTextFromResponse(response) {
-  const content = response?.message?.content ?? response?.message ?? response;
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content.map(part => part?.text || "").filter(Boolean).join("\n");
+  const candidates = [
+    response?.message?.content,
+    response?.content,
+    response?.text,
+    response?.message?.text,
+    typeof response?.message === "string" ? response.message : null
+  ];
+  for (const content of candidates) {
+    if (typeof content === "string" && content.trim()) return content;
+    if (Array.isArray(content)) {
+      const text = content.map(part => typeof part === "string" ? part : part?.text || part?.content || "").filter(Boolean).join("\\n");
+      if (text) return text;
+    }
   }
-  return String(content || "No answer returned.");
+  return "I’ve finished processing your request.";
 }
 
 async function callChat(userText) {
@@ -237,9 +246,11 @@ async function editImage(instruction) {
     const image = result?.message?.images?.[0]?.image_url?.url || result?.message?.images?.[0]?.url;
     if (!image) throw new Error(getTextFromResponse(result) || "The image model returned no edited image.");
     $("typing")?.remove();
-    add("assistant", getTextFromResponse(result) || "Here is your edited image.", image);
+    add("assistant", "Here is your edited image.", image);
     attachedImage = { dataUrl: image, type: "image/png", name: "justo-edited-image.png" };
-    showAttachment("Edited image — request another change", image);
+    $("attachment").classList.add("hidden");
+    $("attachment").replaceChildren();
+    promptBox.placeholder = "Describe another change to this image…";
   } catch (error) {
     $("typing")?.remove();
     showError(error.message || "Image editing failed.");
@@ -265,7 +276,7 @@ async function generateImage(prompt) {
     const image = result?.message?.images?.[0]?.image_url?.url;
     if (!image) throw new Error(getTextFromResponse(result) || "The image model returned no image.");
     $("typing")?.remove();
-    add("assistant", getTextFromResponse(result) || "Here is the image I generated.", image);
+    add("assistant", "Here is the image I created.", image);
   } catch (error) {
     $("typing")?.remove();
     showError(error.message || "Image generation failed.");
@@ -474,6 +485,8 @@ $("fileInput").addEventListener("change", async event => {
         reader.readAsDataURL(file);
       });
       attachedImage = { dataUrl, type: file.type, name: file.name };
+      attachedPdf = null;
+      pdfText = "";
       attachedText = "";
       showAttachment(file.name, dataUrl);
       promptBox.placeholder = "Describe what you want changed in this image…";
