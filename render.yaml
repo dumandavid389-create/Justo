@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: justo-ai
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-6.1-sol
+      - key: OPENAI_IMAGE_MODEL
+        value: gpt-image-2.6-sunburst
