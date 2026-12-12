@@ -334,6 +334,106 @@ async function generateImage(prompt) {
 })();
 
 
+
+// --- AI page/image editor (server-side OpenAI key; never exposed in the browser) ---
+(function initAiImageEditor() {
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.accept = "image/png,image/jpeg,image/webp";
+  picker.hidden = true;
+  picker.id = "aiImageEditPicker";
+  document.body.append(picker);
+
+  const openButton = document.createElement("button");
+  openButton.type = "button";
+  openButton.className = "tool-button";
+  openButton.id = "aiImageEditOpen";
+  openButton.textContent = "✦ AI edit page";
+  const tools = document.querySelector(".left-tools");
+  if (tools) tools.insertBefore(openButton, $("textEditOpen") || $("voice"));
+
+  let selectedFile = null;
+  let modal = null;
+  let preview = null;
+  let instruction = null;
+  let status = null;
+  let runButton = null;
+
+  function build() {
+    if (modal) return;
+    modal = document.createElement("div");
+    modal.className = "text-editor-modal hidden";
+    modal.innerHTML = `
+      <section class="text-editor-panel ai-page-panel" role="dialog" aria-modal="true" aria-label="AI image editor">
+        <header class="text-editor-head"><strong>AI edit page or image</strong><button type="button" class="text-editor-close" aria-label="Close">×</button></header>
+        <p class="text-editor-help">Upload one page or image, then describe the change in plain English. The original stays untouched. Use this for ordinary image edits and clearly marked fictional samples, not to change real official records.</p>
+        <div class="ai-page-preview"><img alt="Selected page preview"></div>
+        <label class="text-editor-field text-editor-wide">What should Justo change?<textarea class="ai-page-instruction" rows="3" maxlength="2000" placeholder="For example: straighten the page, improve clarity and remove shadows..."></textarea></label>
+        <p class="text-editor-status">Choose an image to begin.</p>
+        <footer class="text-editor-actions"><button type="button" class="ai-page-choose">Choose image</button><button type="button" class="ai-page-run" disabled>✦ Edit image</button></footer>
+      </section>`;
+    document.body.append(modal);
+    preview = modal.querySelector("img");
+    instruction = modal.querySelector("textarea");
+    status = modal.querySelector(".text-editor-status");
+    runButton = modal.querySelector(".ai-page-run");
+    modal.querySelector(".text-editor-close").onclick = () => modal.classList.add("hidden");
+    modal.addEventListener("click", e => { if (e.target === modal) modal.classList.add("hidden"); });
+    modal.querySelector(".ai-page-choose").onclick = () => picker.click();
+    runButton.onclick = runEdit;
+  }
+
+  function open(file) {
+    if (!file || !/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      status.textContent = "Please choose a PNG, JPG or WEBP image.";
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      status.textContent = "Please choose an image smaller than 10 MB.";
+      return;
+    }
+    selectedFile = file;
+    const url = URL.createObjectURL(file);
+    preview.onload = () => URL.revokeObjectURL(url);
+    preview.src = url;
+    status.textContent = "Image ready. Describe the edit you want.";
+    runButton.disabled = false;
+  }
+
+  async function runEdit() {
+    const prompt = instruction.value.trim();
+    if (!selectedFile) { status.textContent = "Choose an image first."; return; }
+    if (!prompt) { status.textContent = "Describe what you want changed."; instruction.focus(); return; }
+    runButton.disabled = true;
+    status.textContent = "Justo is editing your image. This can take a little while…";
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Could not read that image."));
+        reader.readAsDataURL(selectedFile);
+      });
+      const response = await fetch("/api/image/edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: dataUrl, instruction: prompt })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Image editing failed.");
+      add("user", "Edit request: " + prompt);
+      add("assistant", "Here is the edited image. Your original upload has not been changed.", result.image);
+      status.textContent = "Done. The edited copy has been added to your chat. You can save it to Photos.";
+    } catch (error) {
+      status.textContent = error.message || "Could not edit this image.";
+    } finally {
+      runButton.disabled = false;
+    }
+  }
+
+  openButton.addEventListener("click", () => { build(); modal.classList.remove("hidden"); picker.click(); });
+  picker.addEventListener("change", () => { if (picker.files?.[0]) open(picker.files[0]); picker.value = ""; });
+})();
+
 // --- Core app event wiring ---
 let justoSending = false;
 async function sendCurrentMessage() {
